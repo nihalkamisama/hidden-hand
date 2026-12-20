@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hidden Hand</title>
+<meta name="description" content="A 3 to 5 player online bluffing card game. Everyone holds the same card except the imposter, who cannot see the deck.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+/* Layout: a card table. Left rail = who is seated; right = your card, the current prompt, the deck, then the scoreboard. */
+:root{
+  --bg:#e8efe5; --surface:#f6f9f3; --surface-2:#dbe6d8; --fg:#13231e; --muted:#4f645b; --line:#bccbbb;
+  --accent:#9a5300; --accent-fg:#ffffff; --good:#1d7449; --bad:#b8323a;
+  --card:#fbfcf8; --card-ink:#14201b; --back:#2f3f9a; --back-2:#3a4cb0;
+  --shadow:0 1px 2px rgba(10,30,20,.12),0 8px 24px rgba(10,30,20,.10);
+  --font-display:'Unbounded','Arial Black',system-ui,sans-serif;
+  --font-body:'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0a1a18; --surface:#112623; --surface-2:#173430; --fg:#e7f0ea; --muted:#8fa99f; --line:#234540;
+    --accent:#f0b84c; --accent-fg:#1b1404; --good:#58cf8c; --bad:#ff8080;
+    --card:#f4f7f0; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0a1a18; --surface:#112623; --surface-2:#173430; --fg:#e7f0ea; --muted:#8fa99f; --line:#234540;
+  --accent:#f0b84c; --accent-fg:#1b1404; --good:#58cf8c; --bad:#ff8080;
+  --card:#f4f7f0; --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--font-body); font-size:15px; line-height:1.5;
+  padding-block:calc(20px + env(safe-area-inset-top,0px)) calc(48px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+#app{max-width:1020px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--font-display);font-weight:700;margin:0;text-wrap:balance;line-height:1.15}
+h2{font-size:1.25rem} h3{font-size:1rem} p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:700;font-size:1.05rem}
+.mark{width:22px;height:30px;border-radius:5px;background:repeating-linear-gradient(45deg,var(--back) 0 4px,var(--back-2) 4px 8px);border:2px solid var(--card);box-shadow:var(--shadow);transform:rotate(-8deg)}
+.topr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:.8rem;background:var(--surface)}
+.chip b{letter-spacing:.12em}
+.flash{min-height:1.4em;color:var(--accent);font-weight:500}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:.65rem 1rem;font-weight:700}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}
+.btn.big{padding:.85rem 1.4rem;font-size:1.02rem}
+.btn.ghost{background:transparent}
+.btn.sm{padding:.35rem .7rem;font-size:.85rem}
+input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:.65rem .8rem;min-width:0}
+.eyebrow{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hint{color:var(--muted)}
+.err{color:var(--bad);min-height:1.2em}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.stage{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.stage.entry #players,.stage.entry #hand,.stage.entry #board,.stage.entry #score,#players:empty,#hand:empty,#board:empty,#score:empty{display:none}
+.stage.entry .main{max-width:980px;margin:0 auto;width:100%}
+@media (min-width:820px){
+  .stage.game,.stage.lobby{grid-template-columns:270px minmax(0,1fr);align-items:start}
+}
+.main{display:flex;flex-direction:column;gap:20px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.row #action{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:20px}
+#hand{display:flex;flex-direction:column;align-items:center;gap:8px;margin-inline:auto}
+.cap{font-size:.8rem;color:var(--muted)}
+.form-row{display:flex;gap:10px;flex-wrap:wrap}
+.form-row>input{flex:1 1 140px}
+.timer{font-variant-numeric:tabular-nums}
+
+/* home screen */
+.hero{display:grid;gap:28px;grid-template-columns:minmax(0,1fr);align-items:center;border:1px solid var(--line);border-radius:22px;padding:28px 22px;overflow:hidden;
+  background:radial-gradient(110% 80% at 85% 10%,var(--surface-2),transparent 62%),var(--surface)}
+@media (min-width:780px){.hero{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);padding:40px 36px}}
+.hero-l{display:flex;flex-direction:column;gap:16px;min-width:0}
+.entry-title{font-size:clamp(2.6rem,9vw,4.6rem);font-weight:900;line-height:.95;letter-spacing:-.02em}
+.entry-title span{color:var(--accent)}
+.lede{font-size:1.15rem;max-width:30ch;text-wrap:balance}
+.facts{display:flex;gap:8px;flex-wrap:wrap}
+.fan{position:relative;height:300px;width:100%;max-width:380px;margin:0 auto}
+.fc{position:absolute;left:50%;bottom:6px;width:112px;margin-left:-56px;aspect-ratio:5/7;border-radius:12px;background:var(--card);color:var(--card-ink);border:1px solid rgba(0,0,0,.14);box-shadow:var(--shadow);
+  display:grid;place-items:center;font-size:3.1rem;line-height:1;transform-origin:50% 135%;transform:rotate(var(--rot)) translateY(var(--ty,0));transition:transform .25s cubic-bezier(.2,.8,.2,1);
+  animation:fanin .8s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*110ms)}
+.fc:hover{--ty:-16px}
+.fc.q{background:repeating-linear-gradient(135deg,var(--card) 0 10px,#e6e9e0 10px 20px);color:var(--bad);font-family:var(--font-display);font-weight:900;font-size:3.4rem}
+@keyframes fanin{from{opacity:0;transform:rotate(0deg) translateY(60px)}to{opacity:1;transform:rotate(var(--rot)) translateY(var(--ty,0))}}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.step .sn{font-family:var(--font-display);font-size:2rem;font-weight:900;color:var(--accent);line-height:1}
+.step p{color:var(--muted)}
+details.rules-d{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--surface)}
+details.rules-d summary{cursor:pointer;font-weight:700}
+details.rules-d ul{margin:10px 0 0;padding-left:1.2rem;display:flex;flex-direction:column;gap:4px;color:var(--muted)}
+details.rules-d b{color:var(--fg)}
+
+.codebox{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.code{font-family:var(--font-display);font-size:2.2rem;letter-spacing:.18em;font-weight:700}
+.rail{display:flex;flex-direction:column;gap:12px}
+.rail .count{font-weight:500}
+.seats{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.seat{display:flex;align-items:flex-start;gap:12px;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.seat.speaking{background:var(--surface-2);outline:2px solid var(--accent)}
+.seat.empty{background:transparent;border-style:dashed;color:var(--muted)}
+.seat.away{opacity:.6}
+.av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--pc,var(--line));color:#10201c;font-weight:700}
+.sinfo{flex:1;min-width:0}
+.sname{font-weight:700;overflow-wrap:anywhere}
+.tag{font-style:normal;font-weight:500;font-size:.7rem;border:1px solid var(--line);border-radius:999px;padding:0 6px;margin-left:4px;color:var(--muted)}
+.sstat{font-size:.85rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.sstat .chip{padding:0 8px;color:var(--fg)}
+.pts{font-family:var(--font-display);font-size:.95rem;font-weight:700;white-space:nowrap}
+.pts small{font-family:var(--font-body);font-weight:500;color:var(--muted)}
+.rm{border:0;background:none;color:var(--muted);font-size:1.1rem;line-height:1;padding:2px 6px}
+.card{--cw:170px;width:var(--cw);aspect-ratio:5/7;border:0;background:none;padding:0;perspective:900px;border-radius:16px;position:relative;display:block}
+.card .in{position:absolute;inset:0;transition:transform .6s cubic-bezier(.2,.7,.2,1);transform-style:preserve-3d;border-radius:16px;box-shadow:var(--shadow)}
+.card.flipped .in{transform:rotateY(180deg)}
+.back,.face{position:absolute;inset:0;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:grid;place-items:center;overflow:hidden}
+.back{background:repeating-linear-gradient(45deg,var(--back) 0 9px,var(--back-2) 9px 18px);border:7px solid var(--card);color:#fff;font-weight:700;font-size:.85rem}
+.back span{background:rgba(10,15,50,.55);padding:4px 10px;border-radius:999px}
+.face{transform:rotateY(180deg);background:var(--card);color:var(--card-ink);border:1px solid rgba(0,0,0,.12);grid-template-rows:1fr auto;padding:14px 10px 12px}
+.face .big{font-size:4.2rem;line-height:1;align-self:center}
+.face .cn{font-family:var(--font-display);font-weight:700;font-size:.95rem;text-align:center}
+.face .pip{position:absolute;font-size:1rem;line-height:1}
+.face .pip.tl{top:8px;left:9px}.face .pip.br{bottom:8px;right:9px;transform:rotate(180deg)}
+.face.imp{background:repeating-linear-gradient(135deg,var(--card) 0 10px,#e8ebe2 10px 20px)}
+.face.imp .big{font-family:var(--font-display);font-size:4rem;color:var(--bad)}
+.deal{animation:deal .5s cubic-bezier(.2,.8,.2,1) both}
+@keyframes deal{from{opacity:0;transform:translateY(-18px) rotate(-6deg)}to{opacity:1;transform:none}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:12px}
+.mini{position:relative;background:var(--card);color:var(--card-ink);border:1px solid rgba(0,0,0,.12);border-radius:12px;min-height:122px;padding:10px 6px;display:grid;place-items:center;align-content:center;gap:4px;text-align:center;box-shadow:var(--shadow)}
+.mini .e{font-size:2.3rem;line-height:1}
+.mini .n{font-weight:700;font-size:.82rem}
+.mini.mine{outline:3px solid var(--accent)}
+.mini.right{outline:3px solid var(--good)}
+.mini.blind{background:repeating-linear-gradient(135deg,var(--surface-2) 0 10px,var(--surface) 10px 20px);color:var(--muted);border:2px dashed var(--line);box-shadow:none}
+.mini.blind .e{font-family:var(--font-display);font-weight:900;opacity:.6}
+.flag{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--accent);color:var(--accent-fg);font-size:.68rem;font-weight:700;padding:1px 8px;border-radius:999px}
+.mini.right .flag{background:var(--good);color:#fff}
+.votes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.vbtn{display:flex;align-items:center;gap:10px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.vbtn:hover{border-color:var(--accent)}
+.vbtn small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.banner{font-family:var(--font-display);font-size:1.5rem;font-weight:700}
+.banner.win{color:var(--good)}.banner.lose{color:var(--bad)}
+.gains{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.gains li{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px dashed var(--line);padding-bottom:4px}
+.gains small{display:block;color:var(--muted)}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+
+/* scoreboard */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.sb{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.88rem}
+.sb th,.sb td{padding:8px 10px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+.sb th{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sb th:nth-child(2),.sb td:nth-child(2){text-align:left}
+.sb tbody tr:last-child td{border-bottom:0}
+.sb .tot{font-family:var(--font-display);font-weight:700}
+.sb tr.lead td{background:var(--surface-2)}
+.sb td.imp{color:var(--bad);font-weight:700}
+.sb td.dim{color:var(--muted)}
+.winner{font-family:var(--font-display);font-size:clamp(1.6rem,5vw,2.4rem);font-weight:900;color:var(--accent);overflow-wrap:anywhere}
+.podium{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.podium li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.podium .rk{font-family:var(--font-display);font-weight:900;color:var(--accent);min-width:1.6rem;display:inline-block}
+@media (prefers-reduced-motion:reduce){.card .in{transition:none}.deal,.fc{animation:none}.fc{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top" id="top"></header>
+  <div id="flash" class="flash" role="status" aria-live="polite"></div>
+  <div id="stage" class="stage entry">
+    <div id="players"></div>
+    <div class="main">
+      <div class="row"><div id="hand"></div><div id="action"></div></div>
+      <div id="board"></div>
+      <div id="score"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var COLORS=['#ef6f5e','#4aa8e0','#4fbf8b','#9a7de0','#e6a23c'];
+var $=function(id){return document.getElementById(id)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var lsGet=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
+var lsSet=function(k,v){try{localStorage.setItem(k,v)}catch(e){}};
+var lsDel=function(k){try{localStorage.removeItem(k)}catch(e){}};
+
+function makePid(){var a=new Uint8Array(12);(window.crypto||window.msCrypto).getRandomValues(a);return 'p'+Array.prototype.map.call(a,function(b){return('0'+b.toString(16)).slice(-2)}).join('')}
+var pid=lsGet('hh_pid');if(!pid||!/^[A-Za-z0-9_-]{8,40}$/.test(pid)){pid=makePid();lsSet('hh_pid',pid)}
+
+var V=null,code='',es=null,remainAt=0,flip=false,flipRound=-1,dealt=-1,lastRound=-1,connErr=0;
+var nameDraft=lsGet('hh_name')||'',codeDraft=(new URLSearchParams(location.search).get('room')||'').toUpperCase().slice(0,4);
+var rd=function(a,v){return a?a:v};
+
+/* ---------- plumbing ---------- */
+var flashT=null;
+function flash(m){var el=$('flash');el.textContent=m||'';clearTimeout(flashT);if(m)flashT=setTimeout(function(){el.textContent=''},6000)}
+function api(p,body){
+  return fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){
+    return r.json().catch(function(){return{}}).then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong.');return j});
+  });
+}
+function act(type,extra,inline){
+  var b=Object.assign({code:code,pid:pid,type:type},extra||{});
+  return api('/api/act',b).then(function(){return null},function(e){if(inline)return e.message;flash(e.message);return e.message});
+}
+function cleanName(){var el=$('nameIn');var v=((el?el.value:nameDraft)||'').trim().slice(0,14);if(!v)v='Player';nameDraft=v;lsSet('hh_name',v);return v}
+function connect(c){
+  if(es){es.close();es=null}
+  code=c;lsSet('hh_code',c);connErr=0;
+  es=new EventSource('/api/events?code='+encodeURIComponent(c)+'&pid='+encodeURIComponent(pid));
+  es.onmessage=function(e){connErr=0;V=JSON.parse(e.data);remainAt=Date.now()+V.remaining;render()};
+  es.onerror=function(){
+    connErr++;
+    setTimeout(function(){
+      if(!es||connErr===0)return;
+      api('/api/join',{code:code,pid:pid,name:nameDraft||'Player'}).catch(function(e){if(/No room|started/.test(e.message))goHome('That room has closed.')});
+    },3000);
+  };
+  render();
+}
+function goHome(msg){
+  if(es){es.close();es=null}
+  V=null;code='';lsDel('hh_code');flip=false;render();flash(msg||'');
+}
+function startPractice(){api('/api/create',{pid:pid,name:cleanName(),practice:true}).then(function(j){connect(j.code);flash('')},function(e){flash(e.message)})}
+function createRoom(){api('/api/create',{pid:pid,name:cleanName()}).then(function(j){connect(j.code);flash('')},function(e){flash(e.message)})}
+function joinRoom(){
+  var c=(($('codeIn')?$('codeIn').value:codeDraft)||'').trim().toUpperCase();
+  if(c.length!==4){flash('Room codes have 4 letters.');return}
+  api('/api/join',{code:c,pid:pid,name:cleanName()}).then(function(){connect(c);flash('')},function(e){flash(e.message)});
+}
+function leave(){
+  var wasLobby=V&&V.phase==='lobby';
+  var c=code,p=wasLobby?api('/api/act',{code:c,pid:pid,type:'leave'}).catch(function(){}):Promise.resolve();
+  goHome('');
+  return p;
+}
+
+/* ---------- derived ---------- */
+var P=function(id){var l=V?V.players:[];for(var i=0;i<l.length;i++)if(l[i].id===id)return l[i];return null};
+var nameOf=function(id){var p=P(id);return p?p.name:'Someone'};
+function standings(){
+  var rows=V.players.map(function(p){
+    var per=[],hits=0;
+    for(var i=1;i<=V.total;i++){
+      var h=null;V.hist.forEach(function(x){if(x.r===i)h=x});
+      per.push(h?{g:(h.gain&&h.gain[p.id])||0,imp:h.imp===p.id}:null);
+    }
+    V.hist.forEach(function(h){if(h.hit&&h.hit.indexOf(p.id)>=0)hits++});
+    return{id:p.id,name:p.name,total:(V.scores&&V.scores[p.id])||0,hits:hits,per:per};
+  });
+  rows.sort(function(a,b){return b.total-a.total||b.hits-a.hits||a.name.localeCompare(b.name)});
+  var rank=0;rows.forEach(function(x,i){if(i===0||x.total!==rows[i-1].total||x.hits!==rows[i-1].hits)rank=i+1;x.rank=rank});
+  return rows;
+}
+function timerChip(){return V.remaining?'<span class="chip timer" title="Time left">⏱ <b id="cd"></b></span>':''}
+
+/* ---------- views ---------- */
+function rulesHTML(){
+  return '<details class="rules-d"><summary>How points work</summary><ul>'+
+    '<li><b>Spot the imposter</b> with your vote: +3</li>'+
+    '<li><b>Crew win</b> (imposter caught and the card not guessed): +1 for every crew member</li>'+
+    '<li><b>Imposter escapes</b> (not caught, or the vote is tied): +4</li>'+
+    '<li><b>Imposter steals the card</b> after being caught: +3. The imposter never sees the deck and must type the card name.</li>'+
+    '<li><b>Imposter fools a voter</b> into accusing someone else: +1 each</li>'+
+    '<li>Everyone is imposter about equally often over ten hands. Most points wins; ties go to the most correct votes.</li>'+
+  '</ul></details>';
+}
+function topHTML(){
+  var h='<div class="brand"><span class="mark" aria-hidden="true"></span><span>Hidden Hand</span></div><div class="topr">';
+  if(V){
+    h+='<span class="chip">'+(V.players.some(function(p){return p.bot})&&V.players.filter(function(p){return !p.bot}).length===1?'Practice · ':'')+'Room <b>'+esc(V.code)+'</b></span>';
+    if(V.round&&V.phase!=='final'&&V.phase!=='lobby')h+='<span class="chip">Hand '+V.round+' of '+V.total+'</span>';
+    if(V.phase==='final')h+='<span class="chip">Match over</span>';
+    h+='<button class="btn ghost sm" data-act="leave">Leave</button>';
+  }
+  return h+'</div>';
+}
+function entryHTML(){
+  return '<div class="hero"><div class="hero-l">'+
+      '<div class="eyebrow">Bluff · Deduce · Ten hands</div>'+
+      '<h1 class="entry-title">Hidden<br><span>Hand</span></h1>'+
+      '<p class="lede">Everyone holds the same card. Except one of you, and that one cannot even see the deck.</p>'+
+      '<div class="facts"><span class="chip">3 to 5 players</span><span class="chip">10 hands</span><span class="chip">Blind imposter</span></div>'+
+      '<div class="form-row"><input id="nameIn" maxlength="14" placeholder="Your name" autocomplete="off" value="'+esc(nameDraft)+'" aria-label="Your name"></div>'+
+      '<div class="form-row"><button class="btn primary big" data-act="practice">Play now with bots</button><button class="btn big" data-act="create">Host a room</button></div>'+
+      '<div class="form-row"><input id="codeIn" maxlength="4" placeholder="Room code" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em" value="'+esc(codeDraft)+'" aria-label="Room code"><button class="btn" data-act="join">Join a friend</button></div>'+
+    '</div>'+
+    '<div class="fan" aria-hidden="true">'+
+      '<div class="fc" style="--rot:-24deg;--i:0">🦊</div><div class="fc" style="--rot:-12deg;--i:1">🍕</div>'+
+      '<div class="fc q" style="--rot:0deg;--i:2;z-index:2">?</div>'+
+      '<div class="fc" style="--rot:12deg;--i:3">🏰</div><div class="fc" style="--rot:24deg;--i:4">🎸</div>'+
+    '</div></div>'+
+  '<div class="steps">'+
+    '<div class="step"><span class="sn">1</span><h3>Clue</h3><p>One word each, two times round. Prove you know the card without handing it over.</p></div>'+
+    '<div class="step"><span class="sn">2</span><h3>Vote</h3><p>Everyone points at who they think holds nothing. A tie lets the imposter walk.</p></div>'+
+    '<div class="step"><span class="sn">3</span><h3>Last chance</h3><p>A caught imposter gets one guess. No deck on screen, so they have to type the card name.</p></div>'+
+    '<div class="step"><span class="sn">10</span><h3>Hands</h3><p>Everyone takes the imposter seat in turn. Points add up and the top score wins.</p></div>'+
+  '</div>'+rulesHTML();
+}
+function lobbyHTML(){
+  var host=V.hostId===V.me,n=V.players.length;
+  var h='<div class="panel"><div class="eyebrow">Lobby <span>Ten hands, highest score wins</span></div>';
+  var humansN=V.players.filter(function(p){return !p.bot}).length,practice=humansN===1&&V.players.some(function(p){return p.bot});
+  if(!practice)h+='<div class="codebox"><span class="code">'+esc(V.code)+'</span><button class="btn sm" data-act="copy">Copy invite link</button></div><p class="hint">Friends open the link, or enter the code on the home screen. Three to five players.</p>';
+  else h+='<h2>Practice table</h2><p class="hint">Bots take the other seats so you can play a full match on your own.</p>';
+  if(host)h+='<div class="btns"><button class="btn" data-act="addbot"'+(n>=5?' disabled':'')+'>Add a bot</button><button class="btn primary" data-act="start"'+(n<3?' disabled':'')+'>Deal the first hand</button></div>'+(n<3?'<p class="hint">Needs '+(3-n)+' more at the table.</p>':'');
+  else h+='<p class="hint">Waiting for '+esc(nameOf(V.hostId))+' to deal.</p>';
+  return h+rulesHTML()+'</div>';
+}
+function clueHTML(){
+  var ids=V.order,n=ids.length,cur=ids[V.turn%n],ri=Math.floor(V.turn/n),me=V.me,host=V.hostId===me;
+  var h='<div class="panel"><div class="eyebrow">Clues <span>Round '+(ri+1)+' of 2 '+timerChip()+'</span></div>';
+  if(cur===me){
+    h+='<h2>Your clue</h2><p class="hint">'+(V.isImp?'You hold nothing and cannot see the deck. Read the table and blend in.':'One word. Show the crew you hold the card, but keep it vague enough that the imposter cannot name it.')+'</p>'+
+      '<form id="clueForm" class="form-row" autocomplete="off"><input id="clueIn" maxlength="18" placeholder="One word" aria-label="Your clue"><button class="btn primary" type="submit">Play clue</button></form><p id="formErr" class="err" role="alert"></p>';
+  }else{
+    h+='<h2>'+esc(nameOf(cur))+' is thinking</h2><p class="hint">Every clue is public. Watch for words that are too safe or too specific.</p>';
+    if(host)h+='<div class="btns"><button class="btn ghost sm" data-act="skip">Skip '+esc(nameOf(cur))+'</button></div>';
+  }
+  return h+'</div>';
+}
+function voteHTML(){
+  var me=V.me,host=V.hostId===me,ids=V.order;
+  var done=V.players.filter(function(p){return p.voted}).length;
+  var h='<div class="panel"><div class="eyebrow">Vote <span>'+done+' of '+ids.length+' in '+timerChip()+'</span></div>';
+  if(ids.indexOf(me)<0)h+='<h2>Spectating</h2><p class="hint">You joined after the hand was dealt.</p>';
+  else if(V.myVote)h+='<h2>Vote locked</h2><p class="hint">You accused '+esc(nameOf(V.myVote))+'. Waiting for the rest.</p>';
+  else{
+    h+='<h2>Who holds no card?</h2><div class="votes">';
+    V.players.filter(function(p){return p.id!==me&&ids.indexOf(p.id)>=0}).forEach(function(p){
+      h+='<button class="vbtn" data-act="vote" data-id="'+esc(p.id)+'"><span class="av" style="--pc:'+COLORS[p.color%5]+'">'+esc((p.name||'?').charAt(0).toUpperCase())+'</span><span><b>'+esc(p.name)+'</b><small>'+esc(p.clues.join(', '))+'</small></span></button>';
+    });
+    h+='</div>';
+  }
+  if(host)h+='<div class="btns"><button class="btn ghost sm" data-act="close">Close voting now</button></div>';
+  return h+'</div>';
+}
+function guessHTML(){
+  var h='<div class="panel"><div class="eyebrow">Last chance <span>'+timerChip()+'</span></div>';
+  if(V.isImp){
+    h+='<h2>You were caught</h2><p class="hint">Name the crew card and you still win the hand. You never saw the deck, so use the clues. One guess.</p>'+
+      '<form id="guessForm" class="form-row" autocomplete="off"><input id="guessIn" maxlength="30" placeholder="Type the card name" aria-label="Your guess"><button class="btn primary" type="submit">Lock in guess</button></form><p id="formErr" class="err" role="alert"></p>';
+  }else h+='<h2>'+esc(nameOf(V.acc))+' was caught</h2><p class="hint">They get one guess at your card, typed from memory of the clues. If they name it, the imposter wins the hand anyway.</p>';
+  return h+'</div>';
+}
+function resultHTML(){
+  var R=V.reveal,res=R.result,host=V.hostId===V.me,card=R.deck[R.card],last=V.round>=V.total;
+  var h='<div class="panel"><div class="eyebrow">Reveal <span>Hand '+V.round+' of '+V.total+' '+timerChip()+'</span></div><div class="banner '+(res.impWin?'lose':'win')+'">'+(res.impWin?'The imposter wins':'The crew wins')+'</div>';
+  h+='<p><b>'+esc(nameOf(R.imp))+'</b> was the imposter. The card was <b>'+card.e+' '+esc(card.n)+'</b>.</p>';
+  if(!res.caught)h+='<p class="hint">'+(R.acc?esc(nameOf(R.acc))+' took the most votes, but they were crew.':'The votes were tied, so nobody was caught.')+'</p>';
+  else if(res.stole)h+='<p class="hint">Caught, but they typed "'+esc(res.guess)+'" and named the card. Steal complete.</p>';
+  else h+='<p class="hint">Caught'+(res.guess?', and guessed "'+esc(res.guess)+'".':' with no guess.')+'</p>';
+  h+='<ul class="gains">';
+  V.order.forEach(function(id){h+='<li><span>'+esc(nameOf(id))+'<small>'+esc((res.why&&res.why[id])||'')+'</small></span><b>+'+((res.gain&&res.gain[id])||0)+'</b></li>'});
+  h+='</ul>';
+  h+='<p class="hint">'+(last?'Final standings in a moment.':'Next hand starts automatically.')+'</p>';
+  if(host)h+='<div class="btns"><button class="btn primary" data-act="next">'+(last?'See final standings':'Deal hand '+(V.round+1)+' now')+'</button>'+(last?'':'<button class="btn ghost" data-act="final">End match now</button>')+'</div>';
+  return h+'</div>';
+}
+function finalHTML(){
+  var host=V.hostId===V.me,rows=standings();
+  var w=rows.filter(function(x){return x.rank===1});
+  var h='<div class="panel"><div class="eyebrow">Final standings <span>'+V.hist.length+' hands played</span></div>';
+  h+='<div class="banner win">'+(w.length>1?'Shared win':'Winner')+'</div>';
+  h+='<div class="winner">'+w.map(function(x){return esc(x.name)}).join(' &amp; ')+'</div>';
+  var note=w.length>1?'Level on points and correct votes.':(rows[1]&&rows[1].total===rows[0].total?'Won the tiebreak on correct votes.':'');
+  h+='<p class="hint">'+w[0].total+' points'+(note?'. '+note:'')+'</p><ol class="podium">';
+  rows.forEach(function(x){h+='<li><span><span class="rk">'+x.rank+'</span>'+esc(x.name)+'</span><b>'+x.total+' pts</b></li>'});
+  h+='</ol>';
+  if(host)h+='<div class="btns"><button class="btn primary" data-act="again">Play again</button></div>';
+  else h+='<p class="hint">Waiting for '+esc(nameOf(V.hostId))+' to start a new match.</p>';
+  return h+'</div>';
+}
+function actionHTML(){
+  if(!V){
+    if(code)return '<div class="panel"><h2>Connecting to room '+esc(code)+'</h2><p class="hint">If this takes long, check that the room code is right.</p></div>';
+    return entryHTML();
+  }
+  return({lobby:lobbyHTML,clue:clueHTML,vote:voteHTML,guess:guessHTML,result:resultHTML,final:finalHTML}[V.phase]||function(){return ''})();
+}
+function playersHTML(){
+  var order=V.order||[],speaker=V.phase==='clue'&&order.length?order[V.turn%order.length]:null;
+  var h='<div class="rail"><div class="eyebrow">At the table <span class="count">'+V.players.length+'/5</span></div><ul class="seats">';
+  V.players.forEach(function(p){
+    var you=p.id===V.me,st='';
+    if(V.phase!=='lobby'&&V.phase!=='final'){
+      p.clues.forEach(function(w){st+='<span class="chip">'+esc(w)+'</span>'});
+      if(V.phase==='clue'&&p.id===speaker)st='<span>Speaking</span> '+st;
+      if(V.phase==='vote')st+='<span>'+(p.voted?'Voted':'Deciding')+'</span>';
+      if(V.phase==='guess'&&p.id===V.acc)st+='<span><b>Caught</b></span>';
+      if(V.phase==='result')st+='<span>'+(p.id===V.reveal.imp?'<b>Imposter</b>':'Crew')+'</span>';
+    }
+    var sc=(V.scores&&V.scores[p.id])||0;
+    h+='<li class="seat'+(p.id===speaker?' speaking':'')+(p.connected?'':' away')+'"><span class="av" style="--pc:'+COLORS[p.color%5]+'">'+esc((p.name||'?').charAt(0).toUpperCase())+'</span><div class="sinfo"><div class="sname">'+esc(p.name)+(you?'<em class="tag">you</em>':'')+(V.hostId===p.id?'<em class="tag">host</em>':'')+(p.bot?'<em class="tag">bot</em>':'')+(p.connected?'':'<em class="tag">away</em>')+'</div><div class="sstat">'+st+'</div></div>'+
+      (V.phase==='lobby'&&p.bot&&V.hostId===V.me?'<button class="rm" data-act="rmbot" data-id="'+esc(p.id)+'" aria-label="Remove '+esc(p.name)+'">×</button>':'<div class="pts">'+sc+' <small>pts</small></div>')+'</li>';
+  });
+  for(var i=V.players.length;i<5;i++)h+='<li class="seat empty"><span class="av">+</span><div class="sinfo"><div class="sname">Open seat</div></div></li>';
+  return h+'</ul></div>';
+}
+function handHTML(){
+  if(!V||V.phase==='lobby'||V.phase==='final')return '';
+  var face;
+  if(V.isImp)face='<span class="big">?</span><div class="cn">No card</div>';
+  else{var c=V.deck[V.card];face='<span class="pip tl">'+c.e+'</span><span class="big">'+c.e+'</span><div class="cn">'+esc(c.n)+'</div><span class="pip br">'+c.e+'</span>'}
+  return '<button class="card'+(dealt!==V.round?' deal':'')+'" data-act="flip" aria-label="Your card. Tap to turn it over."><span class="in"><span class="back"><span>Tap to look</span></span><span class="face'+(V.isImp?' imp':'')+'">'+face+'</span></span></button><div class="cap">'+(V.isImp?'You are the imposter':'You are crew')+' · tap to hide</div>';
+}
+function boardHTML(){
+  if(!V||V.phase==='lobby'||V.phase==='final')return '';
+  var reveal=V.phase==='result',deck,card,cat,i,h;
+  if(V.isImp&&!reveal){
+    h='<div class="eyebrow">The deck <span>Hidden from you</span></div><p class="hint" style="margin:6px 0 14px">You do not see the category or the cards. Everything you know comes from the clues.</p><div class="grid">';
+    for(i=0;i<10;i++)h+='<div class="mini blind'+(dealt!==V.round?' deal':'')+'"><span class="e">?</span></div>';
+    return h+'</div>';
+  }
+  if(reveal){deck=V.reveal.deck;card=V.reveal.card;cat=V.reveal.cat}else{deck=V.deck;card=V.card;cat=V.cat}
+  h='<div class="eyebrow">The deck <span>'+esc(cat)+'</span></div><p class="hint" style="margin:6px 0 14px">'+(reveal?'The card is marked.':'Only the crew can see these ten. Your card is marked.')+'</p><div class="grid">';
+  deck.forEach(function(c,k){
+    var cls='mini'+(dealt!==V.round?' deal':''),flag='';
+    if(reveal&&k===card){cls+=' right';flag=V.reveal.result.stole?'Stolen':'The card'}
+    else if(!reveal&&k===card){cls+=' mine';flag='Your card'}
+    h+='<div class="'+cls+'"><span class="e">'+c.e+'</span><span class="n">'+esc(c.n)+'</span>'+(flag?'<span class="flag">'+flag+'</span>':'')+'</div>';
+  });
+  return h+'</div>';
+}
+function scoreHTML(){
+  if(!V||V.phase==='lobby')return '';
+  var rows=standings(),done=V.hist.length,i;
+  var h='<div class="panel"><div class="eyebrow">Scoreboard <span>'+done+' of '+V.total+' hands played</span></div><div class="tbl-wrap"><table class="sb"><thead><tr><th>#</th><th>Player</th><th>Pts</th>';
+  for(i=1;i<=V.total;i++)h+='<th>'+i+'</th>';
+  h+='</tr></thead><tbody>';
+  rows.forEach(function(x){
+    h+='<tr'+(done&&x.rank===1?' class="lead"':'')+'><td>'+x.rank+'</td><td>'+esc(x.name)+(x.id===V.me?'<em class="tag">you</em>':'')+'</td><td class="tot">'+x.total+'</td>';
+    x.per.forEach(function(c){
+      if(!c)h+='<td class="dim">·</td>';
+      else h+='<td'+(c.imp?' class="imp" title="Imposter this hand"':'')+'>'+c.g+'</td>';
+    });
+    h+='</tr>';
+  });
+  return h+'</tbody></table></div><p class="hint">Red numbers are hands where that player was the imposter.</p>'+rulesHTML()+'</div>';
+}
+
+var last={};
+function put(id,html,after){if(last[id]===html)return;last[id]=html;var el=$(id);el.innerHTML=html;if(after)after(el)}
+function render(){
+  if(V&&V.round!==flipRound){flipRound=V.round;flip=false}
+  $('stage').className='stage '+(!V?'entry':V.phase==='lobby'?'lobby':'game');
+  put('top',topHTML());
+  put('players',V?playersHTML():'');
+  put('hand',V?handHTML():'',function(el){var c=el.querySelector('.card');if(c)c.classList.toggle('flipped',flip)});
+  put('board',V?boardHTML():'');
+  put('score',V?scoreHTML():'');
+  put('action',actionHTML(),function(el){var i=el.querySelector('#clueIn,#guessIn');if(i)i.focus({preventScroll:true})});
+  if(V)dealt=V.round;
+  tick();
+}
+function tick(){
+  var el=$('cd');if(!el||!V)return;
+  el.textContent=Math.max(0,Math.ceil((remainAt-Date.now())/1000))+'s';
+}
+setInterval(tick,250);
+
+/* ---------- events ---------- */
+document.addEventListener('click',function(e){
+  var t=e.target.closest('[data-act]');if(!t||t.disabled)return;
+  var a=t.dataset.act;
+  if(a==='flip'){flip=!flip;t.classList.toggle('flipped',flip)}
+  else if(a==='practice')startPractice();
+  else if(a==='create')createRoom();
+  else if(a==='join')joinRoom();
+  else if(a==='leave')leave();
+  else if(a==='copy'){
+    var link=location.origin+location.pathname+'?room='+V.code;
+    try{navigator.clipboard.writeText(link).then(function(){flash('Invite link copied.')},function(){flash('Copy failed. The code is '+V.code+'.')})}catch(x){flash('Copy failed. The code is '+V.code+'.')}
+  }
+  else if(a==='addbot')act('addbot');
+  else if(a==='rmbot')act('rmbot',{id:t.dataset.id});
+  else if(a==='start')act('start');
+  else if(a==='next')act('next');
+  else if(a==='final')act('final');
+  else if(a==='again')act('again');
+  else if(a==='skip')act('skip');
+  else if(a==='close')act('close');
+  else if(a==='vote')act('vote',{id:t.dataset.id});
+});
+document.addEventListener('submit',function(e){
+  var id=e.target.id;
+  if(id!=='clueForm'&&id!=='guessForm')return;
+  e.preventDefault();
+  var inp=id==='clueForm'?$('clueIn'):$('guessIn');
+  var p=id==='clueForm'?act('clue',{word:inp.value},true):act('guess',{text:inp.value},true);
+  p.then(function(m){var el=$('formErr');if(m&&el)el.textContent=m});
+});
+document.addEventListener('input',function(e){
+  if(e.target.id==='nameIn')nameDraft=e.target.value;
+  if(e.target.id==='codeIn')codeDraft=e.target.value.toUpperCase();
+});
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.id==='codeIn')joinRoom()});
+
+/* ---------- boot ---------- */
+render();
+var saved=lsGet('hh_code');
+if(saved&&!codeDraft){
+  api('/api/join',{code:saved,pid:pid,name:nameDraft||'Player'}).then(function(){connect(saved)},function(){lsDel('hh_code')});
+}
+})();
+</script>
+</body>
+</html>

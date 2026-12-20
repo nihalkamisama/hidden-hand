@@ -1,0 +1,13 @@
+{
+  "name": "hidden-hand",
+  "version": "1.0.0",
+  "description": "A 3 to 5 player online bluffing card game with a blind imposter.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js A && node test.js B"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED",
+  "private": true
+}
