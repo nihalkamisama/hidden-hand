@@ -22,15 +22,24 @@ In the Claude page version, the card and the deck sit in shared storage, so a de
 
 `node test.js A` plays ten hands over real connections and fails if any imposter view contains the card, the category or a card name.
 
-## Putting it online
+## Play with friends tonight (no hosting)
 
-Nothing here is deployed. When you want it live, any host that runs a long-lived Node process will do (Render, Railway, Fly.io, a small VPS). It needs persistent connections, so serverless platforms that kill idle requests are a poor fit.
+Run the game on your own computer and share a temporary public link.
 
-1. Upload this folder.
-2. Start command: `npm start`
-3. The host sets `PORT` for you.
+1. `npm start`
+2. In a second terminal, install Cloudflare's free tunnel tool (`cloudflared`) and run:
+   `cloudflared tunnel --url http://localhost:3000`
+3. It prints an address ending in `trycloudflare.com`. Send that to your friends.
 
-Rooms live in the server's memory and are cleared after two hours with nobody connected. A restart ends active games.
+The link works while your computer and both terminals stay on. Friends on the same Wi-Fi can also use `http://YOUR-COMPUTER-IP:3000`.
+
+## Putting it online for good (Render, free plan)
+
+1. Create a free GitHub account if you have none, make a new repository, and upload everything in this folder (the "Add file > Upload files" button works).
+2. Create a free Render account at render.com and choose New > Blueprint. Pick your repository. `render.yaml` already holds the settings.
+3. Click Apply. After a few minutes Render shows your game's address, such as `https://hidden-hand.onrender.com`.
+
+Notes for the free plan: the server goes to sleep when nobody has used it for a while, and the first visit afterwards can take up to a minute. Open the link yourself a minute before your friends arrive. Rooms live in the server's memory, so a sleep or restart ends any game in progress. Any host that keeps a Node program running works too (Railway, Fly.io, a small VPS). Serverless platforms are a poor fit because the game holds connections open.
 
 ## Rules
 
